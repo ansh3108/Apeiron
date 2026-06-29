@@ -5,23 +5,67 @@ import { createNoise2D } from 'simplex-noise'
 
 interface ZoomCanvasProps {
   onStratumChange?: (stratum: number, cycle: number) => void
+  terrariumActive?: boolean
 }
 
 const noise2D = createNoise2D()
+const SPEEDS = [1, 5, 25, 125, 625]
 
-export default function ZoomCanvas({ onStratumChange }: ZoomCanvasProps) {
+interface Particle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  hue: number
+  targetX?: number
+  targetY?: number
+}
+
+interface Anomaly {
+  x: number
+  y: number
+  strength: number
+  life: number
+  type: number
+}
+
+export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const depthRef = useRef(0)
   const stratumRef = useRef(0)
   const cycleRef = useRef(0)
   const animationRef = useRef<number | null>(null)
+  const particlesRef = useRef<Particle[]>([])
+  const anomaliesRef = useRef<Anomaly[]>([])
+  const evolutionRef = useRef(0)
+  const lastTimeRef = useRef(0)
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+
+    const init = (s: number) => {
+      const count = s === 0 ? 30 : s === 4 ? 300 : 100
+      const p: Particle[] = []
+      for (let i = 0; i < count; i++) {
+        p.push({
+          x: (Math.random() - 0.5) * 2,
+          y: (Math.random() - 0.5) * 2,
+          vx: 0,
+          vy: 0,
+          size: s === 0 ? 0.4 : 0.15,
+          hue: Math.random() * 60 + s * 60,
+          targetX: (Math.random() - 0.5) * 2,
+          targetY: (Math.random() - 0.5) * 2
+        })
+      }
+      particlesRef.current = p
+    }
+
+    init(0)
 
     const resize = () => {
       canvas.width = window.innerWidth
@@ -34,115 +78,196 @@ export default function ZoomCanvas({ onStratumChange }: ZoomCanvasProps) {
       e.preventDefault()
       const speed = 1.5 + depthRef.current * 0.005
       depthRef.current += e.deltaY * speed * 0.02
-      
       if (depthRef.current < 0) depthRef.current = 0
 
       const newStratum = Math.min(Math.floor(depthRef.current / 100), 4)
-      
       if (newStratum !== stratumRef.current) {
-        if (stratumRef.current === 4 && newStratum === 0) {
-          cycleRef.current++
-        }
+        if (stratumRef.current === 4 && newStratum === 0) cycleRef.current++
         stratumRef.current = newStratum
+        init(newStratum)
         onStratumChange?.(newStratum, cycleRef.current)
       }
     }
-
     canvas.addEventListener('wheel', handleWheel, { passive: false })
 
+    const handleClick = (e: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect()
+      const cx = e.clientX - rect.left - canvas.width / 2
+      const cy = e.clientY - rect.top - canvas.height / 2
+      
+      const scale = Math.pow(1.05, depthRef.current % 100)
+      const worldX = cx / scale
+      const worldY = cy / scale
+
+      anomaliesRef.current.push({
+        x: worldX,
+        y: worldY,
+        strength: 2,
+        life: 100,
+        type: stratumRef.current
+      })
+    }
+    canvas.addEventListener('click', handleClick)
+
     const render = () => {
+      const now = performance.now()
+      const dt = Math.min(now - lastTimeRef.current, 50)
+      lastTimeRef.current = now
+
       const w = canvas.width
       const h = canvas.height
-      const t = performance.now()
-      
       const localDepth = depthRef.current % 100
       const s = stratumRef.current
-      
-      const scale = Math.pow(1.08, localDepth)
-      
-      ctx.fillStyle = '#000000'
-      ctx.fillRect(0, 0, w, h)
-      
-      ctx.save()
-      ctx.translate(w / 2, h / 2)
-      ctx.rotate(t * 0.00005)
-      ctx.scale(scale, scale)
-      
-      const viewW = w / scale
-      const viewH = h / scale
+
+      if (!terrariumActive) {
+        evolutionRef.current += (dt * 0.0001) * SPEEDS[s]
+      }
+
+      const scale = Math.pow(1.05, localDepth)
       
       if (s === 0) {
-        ctx.strokeStyle = '#005f73'
-        ctx.lineWidth = 2 / scale
-        const step = 50
-        for (let x = -viewW / 2; x < viewW / 2; x += step) {
-          for (let y = -viewH / 2; y < viewH / 2; y += step) {
-            const n = (noise2D(x * 0.005, y * 0.005) + 1) / 2
-            if (n > 0.5) {
-              ctx.fillStyle = `rgba(15, 76, 117, ${n})`
-              ctx.fillRect(x, y, step * 0.9, step * 0.9)
+        ctx.fillStyle = 'rgba(11, 19, 43, 0.2)'
+        ctx.fillRect(0, 0, w, h)
+      } else {
+        ctx.fillStyle = '#000000'
+        ctx.fillRect(0, 0, w, h)
+      }
+
+      ctx.save()
+      ctx.translate(w / 2, h / 2)
+      ctx.scale(scale, scale)
+      if (s === 4) ctx.rotate(Math.sin(now * 0.001) * 0.1)
+
+      const viewRadius = (w / scale) * 0.4
+
+      anomaliesRef.current = anomaliesRef.current.map(a => ({ 
+        ...a, 
+        life: a.life - 1, 
+        strength: a.strength * 0.95 
+      })).filter(a => a.life > 0)
+
+      particlesRef.current.forEach(p => {
+        if (!terrariumActive) {
+          if (s === 0) {
+            const angle = noise2D(p.x + evolutionRef.current, p.y) * Math.PI * 2
+            p.vx += Math.cos(angle) * 0.0002 * dt
+            p.vy += Math.sin(angle) * 0.0002 * dt
+            p.vx *= 0.98; p.vy *= 0.98
+          } else if (s === 1) {
+            const angle = noise2D(p.x * 2 + evolutionRef.current * 5, p.y * 2) * Math.PI * 2
+            p.vx += Math.cos(angle) * 0.001 * dt
+            p.vy += Math.sin(angle) * 0.001 * dt
+            p.vx *= 0.95; p.vy *= 0.95
+          } else if (s === 2) {
+            p.vx += (Math.random() - 0.5) * 0.005 * dt
+            p.vy += (Math.random() - 0.5) * 0.005 * dt
+            p.vx *= 0.8; p.vy *= 0.8
+          } else if (s === 3) {
+            const angle = Math.atan2(p.y, p.x)
+            p.vx += -Math.sin(angle) * 0.002 * dt
+            p.vy += Math.cos(angle) * 0.002 * dt
+            p.vx += (Math.cos(angle) * 0.5 - p.x) * 0.01
+            p.vy += (Math.sin(angle) * 0.5 - p.y) * 0.01
+          } else {
+            if (Math.random() < 0.05) {
+              p.targetX = (Math.random() - 0.5) * 2
+              p.targetY = (Math.random() - 0.5) * 2
+            }
+            if (p.targetX !== undefined && p.targetY !== undefined) {
+              p.x += (p.targetX - p.x) * 0.1
+              p.y += (p.targetY - p.y) * 0.1
             }
           }
         }
-      } else if (s === 1) {
-        const step = 20
-        for (let x = -viewW / 2; x < viewW / 2; x += step) {
-          for (let y = -viewH / 2; y < viewH / 2; y += step) {
-            const n = noise2D(x * 0.02, y * 0.02)
-            if (n > 0.2) {
-              ctx.strokeStyle = '#2d6a4f'
-              ctx.lineWidth = 1 / scale
-              ctx.beginPath()
-              ctx.moveTo(x, y)
-              ctx.lineTo(x + Math.sin(t * 0.002 + x) * 2, y - 10 * n)
-              ctx.stroke()
+
+        anomaliesRef.current.forEach(a => {
+          const dx = a.x - p.x
+          const dy = a.y - p.y
+          const dist = Math.sqrt(dx * dx + dy * dy) + 0.1
+          if (dist < 1.5) {
+            if (a.type === 0) { 
+               p.vx += (dx / dist) * 0.005 * dt * a.strength
+               p.vy += (dy / dist) * 0.005 * dt * a.strength
+            } else if (a.type === 1) { 
+               p.vx -= (dx / dist) * 0.01 * dt * a.strength
+               p.vy -= (dy / dist) * 0.01 * dt * a.strength
+            } else if (a.type === 2) { 
+               p.hue = (p.hue + 5) % 360
+            } else if (a.type === 4) { 
+               p.x += dx * 0.05
+               p.y += dy * 0.05
             }
           }
-        }
-      } else if (s === 2) {
-        const step = 30
-        for (let x = -viewW / 2; x < viewW / 2; x += step) {
-          for (let y = -viewH / 2; y < viewH / 2; y += step) {
-            const n = (noise2D(x * 0.01 + t * 0.0005, y * 0.01) + 1) / 2
-            ctx.fillStyle = `rgba(214, 25, 93, ${n * 0.6})`
-            ctx.beginPath()
-            ctx.arc(x + Math.sin(t * 0.003) * 5, y + Math.cos(t * 0.003) * 5, 10 * n, 0, Math.PI * 2)
-            ctx.fill()
-          }
-        }
-      } else if (s === 3) {
-        ctx.strokeStyle = '#4cc9f0'
-        ctx.lineWidth = 1 / scale
-        for (let i = 0; i < 50; i++) {
-          const angle = (i / 50) * Math.PI * 2 + t * 0.0005
-          const rad = 50 + Math.sin(t * 0.002 + i) * 20
-          const x = Math.cos(angle) * rad
-          const y = Math.sin(angle) * rad
+        })
+
+        p.x += p.vx
+        p.y += p.vy
+
+        if (p.x > viewRadius) p.x -= viewRadius * 2
+        if (p.x < -viewRadius) p.x += viewRadius * 2
+        if (p.y > viewRadius) p.y -= viewRadius * 2
+        if (p.y < -viewRadius) p.y += viewRadius * 2
+
+        if (s === 0) {
+          ctx.globalCompositeOperation = 'source-over'
+          ctx.shadowBlur = 10 / scale
+          ctx.fillStyle = `hsla(${200 + p.hue}, 70%, 50%, 0.8)`
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
+          ctx.fill()
+        } else if (s === 1) {
+          ctx.shadowBlur = 0
+          ctx.strokeStyle = `hsla(${120 + p.hue}, 60%, 40%, 0.6)`
+          ctx.lineWidth = 2 / scale
+          ctx.beginPath()
+          ctx.moveTo(p.x, p.y)
+          ctx.lineTo(p.x - p.vx * 500, p.y - p.vy * 500)
+          ctx.stroke()
+        } else if (s === 2) {
+          ctx.shadowBlur = 0
+          ctx.fillStyle = `hsla(${320 + p.hue}, 80%, 60%, 0.4)`
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, p.size * (1 + Math.random() * 0.5), 0, Math.PI * 2)
+          ctx.fill()
+        } else if (s === 3) {
+          ctx.shadowBlur = 0
+          ctx.strokeStyle = '#4cc9f0'
+          ctx.lineWidth = 1 / scale
           ctx.beginPath()
           ctx.moveTo(0, 0)
-          ctx.lineTo(x, y)
+          ctx.lineTo(p.x, p.y)
           ctx.stroke()
-          ctx.fillStyle = '#7209b7'
-          ctx.fillRect(x - 2, y - 2, 4, 4)
+          ctx.fillStyle = '#f72585'
+          ctx.fillRect(p.x - 2 / scale, p.y - 2 / scale, 4 / scale, 4 / scale)
+        } else {
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.shadowBlur = 0
+          ctx.fillStyle = `rgba(255, 255, 255, ${Math.random()})`
+          ctx.fillRect(p.x, p.y, 2 / scale, 2 / scale)
         }
-      } else {
-        const imageData = ctx.createImageData(viewW, viewH)
-        const data = imageData.data
-        for (let i = 0; i < data.length; i += 4) {
-          const v = Math.random() * 255
-          data[i] = v
-          data[i + 1] = v
-          data[i + 2] = v
-          data[i + 3] = Math.random() * 100
-        }
-        ctx.putImageData(imageData, -viewW / 2, -viewH / 2)
-      }
-      
+      })
+
+      anomaliesRef.current.forEach(a => {
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.fillStyle = `rgba(255, 200, 100, ${a.life / 100})`
+        ctx.beginPath()
+        ctx.arc(a.x, a.y, 0.1 * a.strength, 0, Math.PI * 2)
+        ctx.fill()
+      })
+
       ctx.restore()
-      
+
+      if (terrariumActive) {
+        ctx.strokeStyle = '#f72585'
+        ctx.lineWidth = 4
+        ctx.strokeRect(20, 20, w - 40, h - 40)
+        ctx.fillStyle = 'rgba(247, 37, 133, 0.1)'
+        ctx.fillRect(20, 20, w - 40, h - 40)
+      }
+
       const vignette = ctx.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w * 0.8)
       vignette.addColorStop(0, 'rgba(0,0,0,0)')
-      vignette.addColorStop(1, 'rgba(0,0,0,0.9)')
+      vignette.addColorStop(1, 'rgba(0,0,0,0.8)')
       ctx.fillStyle = vignette
       ctx.fillRect(0, 0, w, h)
 
@@ -154,9 +279,10 @@ export default function ZoomCanvas({ onStratumChange }: ZoomCanvasProps) {
     return () => {
       window.removeEventListener('resize', resize)
       canvas.removeEventListener('wheel', handleWheel)
+      canvas.removeEventListener('click', handleClick)
       if (animationRef.current) cancelAnimationFrame(animationRef.current)
     }
-  }, [onStratumChange])
+  }, [onStratumChange, terrariumActive])
 
   return (
     <canvas
@@ -166,3 +292,6 @@ export default function ZoomCanvas({ onStratumChange }: ZoomCanvasProps) {
     />
   )
 }
+
+
+
