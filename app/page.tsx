@@ -1,25 +1,29 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import ZoomCanvas from '@/components/ZoomCanvas'
 
 export default function Home() {
   const [stratum, setStratum] = useState(0)
   const [cycle, setCycle] = useState(0)
   const [terrarium, setTerrarium] = useState(false)
+  const [depthOffset, setDepthOffset] = useState(0)
+
+  useEffect(() => {
+    setDepthOffset(Math.floor(Math.random() * 10))
+  }, [])
 
   const stratumNames = [
-    'Planetary (Macro)',
-    'Ecological (Meso)',
-    'Biological (Micro)',
-    'Cellular (Nano)',
-    'Quantum (Subatomic)'
+    'PLANETARY',
+    'ECOLOGICAL',
+    'BIOLOGICAL',
+    'CELLULAR',
+    'QUANTUM'
   ]
 
   const handleSnapshot = () => {
     const seed = Math.random().toString(36).substring(7)
     console.log(`[CARTOGRAPHER] Snapshot saved: Stratum ${stratum}, Cycle ${cycle}, Seed: ${seed}`)
-    alert(`Snapshot saved to console!\nSeed: ${seed}`)
   }
 
   return (
@@ -32,29 +36,35 @@ export default function Home() {
         terrariumActive={terrarium}
       />
       
-      <div className="fixed top-4 left-4 text-white font-mono text-sm pointer-events-none">
-        <div className="bg-black/50 p-4 rounded backdrop-blur-sm">
-          <div>Stratum: {stratumNames[stratum]}</div>
-          <div>Cycle: {cycle}</div>
-          <div className="mt-2 text-xs text-gray-400">
-            Scroll to zoom | Click to drop anomaly
+      <div className="fixed top-8 left-8 text-white font-mono text-xs pointer-events-none tracking-widest">
+        <div className="border-l-2 border-cyan-500 pl-4 bg-black/20 backdrop-blur-md p-4 rounded-r">
+          <div className="text-cyan-400 text-[10px] uppercase opacity-70">Current Stratum</div>
+          <div className="text-xl font-bold mb-2">{stratumNames[stratum]}</div>
+          <div className="flex gap-6 text-gray-400">
+            <span>CYCLE: {cycle}</span>
+            <span>DEPTH: {stratum * 100 + depthOffset}</span>
           </div>
         </div>
       </div>
 
-      <div className="fixed bottom-4 right-4 flex gap-2 pointer-events-auto">
+      <div className="fixed bottom-8 right-8 flex flex-col gap-3 pointer-events-auto">
         <button 
           onClick={handleSnapshot}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded font-mono text-sm transition-colors"
+          className="bg-black/40 hover:bg-white/10 border border-white/20 text-white px-6 py-3 rounded-full font-mono text-xs uppercase tracking-wider transition-all backdrop-blur-md"
         >
-          📸 Snapshot
+          Capture State
         </button>
         <button 
           onClick={() => setTerrarium(!terrarium)}
-          className={`${terrarium ? 'bg-pink-600 hover:bg-pink-700' : 'bg-gray-600 hover:bg-gray-700'} text-white px-4 py-2 rounded font-mono text-sm transition-colors`}
+          className={`${terrarium ? 'bg-pink-500/20 border-pink-500 text-pink-400' : 'bg-black/40 border-white/20'} border text-white px-6 py-3 rounded-full font-mono text-xs uppercase tracking-wider transition-all backdrop-blur-md`}
         >
-          🧫 Terrarium {terrarium ? 'ON' : 'OFF'}
+          {terrarium ? 'Disengage Terrarium' : 'Engage Terrarium'}
         </button>
+      </div>
+      
+      <div className="fixed top-8 right-8 text-white/30 font-mono text-[10px] pointer-events-none text-right">
+        APEIRON ENGINE v1.0<br/>
+        INFINITE SPATIAL DEPTH
       </div>
     </main>
   )
