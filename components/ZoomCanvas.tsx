@@ -5,6 +5,7 @@ import { createNoise2D } from 'simplex-noise'
 
 interface ZoomCanvasProps {
   onStratumChange?: (stratum: number, cycle: number) => void
+  onDepthChange?: (depth: number) => void
   terrariumActive?: boolean
 }
 
@@ -30,7 +31,7 @@ interface Anomaly {
   type: number
 }
 
-export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCanvasProps) {
+export default function ZoomCanvas({ onStratumChange, onDepthChange, terrariumActive }: ZoomCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const depthRef = useRef(0)
   const stratumRef = useRef(0)
@@ -40,6 +41,7 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
   const anomaliesRef = useRef<Anomaly[]>([])
   const evolutionRef = useRef(0)
   const lastTimeRef = useRef(0)
+  const lastDepthReportRef = useRef(0)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -227,6 +229,11 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
       const dt = Math.min(now - lastTimeRef.current, 50)
       lastTimeRef.current = now
 
+      if (now - lastDepthReportRef.current > 100) {
+        onDepthChange?.(depthRef.current)
+        lastDepthReportRef.current = now
+      }
+
       const w = canvas.width
       const h = canvas.height
       const localDepth = depthRef.current % 100
@@ -302,7 +309,7 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
       canvas.removeEventListener('click', handleClick)
       if (animationRef.current) cancelAnimationFrame(animationRef.current)
     }
-  }, [onStratumChange, terrariumActive])
+  }, [onStratumChange, onDepthChange, terrariumActive])
 
   return (
     <canvas
@@ -312,5 +319,3 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
     />
   )
 }
-
-
