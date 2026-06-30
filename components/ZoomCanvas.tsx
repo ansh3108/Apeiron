@@ -109,63 +109,29 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
     }
     canvas.addEventListener('click', handleClick)
 
-    const render = () => {
-      const now = performance.now()
-      const dt = Math.min(now - lastTimeRef.current, 50)
-      lastTimeRef.current = now
-
-      const w = canvas.width
-      const h = canvas.height
-      const localDepth = depthRef.current % 100
-      const s = stratumRef.current
-
-      if (!terrariumActive) {
-        evolutionRef.current += (dt * 0.0001) * SPEEDS[s]
-      }
-
-      const scale = Math.pow(1.05, localDepth)
-      
-      if (s === 0) {
-        ctx.fillStyle = 'rgba(11, 19, 43, 0.2)'
-        ctx.fillRect(0, 0, w, h)
-      } else {
-        ctx.fillStyle = '#000000'
-        ctx.fillRect(0, 0, w, h)
-      }
-
-      ctx.save()
-      ctx.translate(w / 2, h / 2)
-      ctx.scale(scale, scale)
-      if (s === 4) ctx.rotate(Math.sin(now * 0.001) * 0.1)
-
+    const drawStratum = (s: number, w: number, h: number, t: number, scale: number) => {
       const viewRadius = (w / scale) * 0.4
-
-      anomaliesRef.current = anomaliesRef.current.map(a => ({ 
-        ...a, 
-        life: a.life - 1, 
-        strength: a.strength * 0.95 
-      })).filter(a => a.life > 0)
 
       particlesRef.current.forEach(p => {
         if (!terrariumActive) {
           if (s === 0) {
             const angle = noise2D(p.x + evolutionRef.current, p.y) * Math.PI * 2
-            p.vx += Math.cos(angle) * 0.0002 * dt
-            p.vy += Math.sin(angle) * 0.0002 * dt
+            p.vx += Math.cos(angle) * 0.0002 * t
+            p.vy += Math.sin(angle) * 0.0002 * t
             p.vx *= 0.98; p.vy *= 0.98
           } else if (s === 1) {
             const angle = noise2D(p.x * 2 + evolutionRef.current * 5, p.y * 2) * Math.PI * 2
-            p.vx += Math.cos(angle) * 0.001 * dt
-            p.vy += Math.sin(angle) * 0.001 * dt
+            p.vx += Math.cos(angle) * 0.001 * t
+            p.vy += Math.sin(angle) * 0.001 * t
             p.vx *= 0.95; p.vy *= 0.95
           } else if (s === 2) {
-            p.vx += (Math.random() - 0.5) * 0.005 * dt
-            p.vy += (Math.random() - 0.5) * 0.005 * dt
+            p.vx += (Math.random() - 0.5) * 0.005 * t
+            p.vy += (Math.random() - 0.5) * 0.005 * t
             p.vx *= 0.8; p.vy *= 0.8
           } else if (s === 3) {
             const angle = Math.atan2(p.y, p.x)
-            p.vx += -Math.sin(angle) * 0.002 * dt
-            p.vy += Math.cos(angle) * 0.002 * dt
+            p.vx += -Math.sin(angle) * 0.002 * t
+            p.vy += Math.cos(angle) * 0.002 * t
             p.vx += (Math.cos(angle) * 0.5 - p.x) * 0.01
             p.vy += (Math.sin(angle) * 0.5 - p.y) * 0.01
           } else {
@@ -185,15 +151,15 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
           const dy = a.y - p.y
           const dist = Math.sqrt(dx * dx + dy * dy) + 0.1
           if (dist < 1.5) {
-            if (a.type === 0) { 
-               p.vx += (dx / dist) * 0.005 * dt * a.strength
-               p.vy += (dy / dist) * 0.005 * dt * a.strength
-            } else if (a.type === 1) { 
-               p.vx -= (dx / dist) * 0.01 * dt * a.strength
-               p.vy -= (dy / dist) * 0.01 * dt * a.strength
-            } else if (a.type === 2) { 
+            if (a.type === 0) {
+               p.vx += (dx / dist) * 0.005 * t * a.strength
+               p.vy += (dy / dist) * 0.005 * t * a.strength
+            } else if (a.type === 1) {
+               p.vx -= (dx / dist) * 0.01 * t * a.strength
+               p.vy -= (dy / dist) * 0.01 * t * a.strength
+            } else if (a.type === 2) {
                p.hue = (p.hue + 5) % 360
-            } else if (a.type === 4) { 
+            } else if (a.type === 4) {
                p.x += dx * 0.05
                p.y += dy * 0.05
             }
@@ -254,8 +220,62 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
         ctx.arc(a.x, a.y, 0.1 * a.strength, 0, Math.PI * 2)
         ctx.fill()
       })
+    }
 
+    const render = () => {
+      const now = performance.now()
+      const dt = Math.min(now - lastTimeRef.current, 50)
+      lastTimeRef.current = now
+
+      const w = canvas.width
+      const h = canvas.height
+      const localDepth = depthRef.current % 100
+      const s = stratumRef.current
+
+      if (!terrariumActive) {
+        evolutionRef.current += (dt * 0.0001) * SPEEDS[s]
+      }
+
+      const isTransitioning = localDepth > 80
+      let alphaCurrent = 1
+      let alphaNext = 0
+      let scaleNext = 1
+      
+      if (isTransitioning) {
+        const t = (localDepth - 80) / 20
+        alphaCurrent = 1 - t
+        alphaNext = t
+        scaleNext = Math.pow(1.05, localDepth - 100)
+      }
+
+      const scaleCurrent = Math.pow(1.05, localDepth)
+      
+      if (s === 0) {
+        ctx.fillStyle = 'rgba(11, 19, 43, 0.2)'
+        ctx.fillRect(0, 0, w, h)
+      } else {
+        ctx.fillStyle = '#000000'
+        ctx.fillRect(0, 0, w, h)
+      }
+
+      ctx.save()
+      ctx.globalAlpha = alphaCurrent
+      ctx.translate(w / 2, h / 2)
+      ctx.scale(scaleCurrent, scaleCurrent)
+      if (s === 4) ctx.rotate(Math.sin(now * 0.001) * 0.1)
+      drawStratum(s, w, h, dt, scaleCurrent)
       ctx.restore()
+
+      if (isTransitioning) {
+        const nextS = (s + 1) % 5
+        ctx.save()
+        ctx.globalAlpha = alphaNext
+        ctx.translate(w / 2, h / 2)
+        ctx.scale(scaleNext, scaleNext)
+        if (nextS === 4) ctx.rotate(Math.sin(now * 0.001) * 0.1)
+        drawStratum(nextS, w, h, dt, scaleNext)
+        ctx.restore()
+      }
 
       if (terrariumActive) {
         ctx.strokeStyle = '#f72585'
@@ -292,6 +312,5 @@ export default function ZoomCanvas({ onStratumChange, terrariumActive }: ZoomCan
     />
   )
 }
-
 
 
